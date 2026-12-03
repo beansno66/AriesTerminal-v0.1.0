@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gravity Crystals</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    background: #090817;
+    color: #f2efff;
+    font: 16px/1.4 system-ui, sans-serif;
+  }
+  .game-wrap { width: min(960px, 100vw); padding: 12px; }
+  .topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 8px;
+    color: #d8d2ff;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #080817;
+    border: 1px solid #332d5e;
+    border-radius: 12px;
+    box-shadow: 0 0 36px #6c43ff20;
+  }
+  button {
+    border: 1px solid #9d79ff;
+    border-radius: 8px;
+    padding: 8px 14px;
+    color: white;
+    background: #5636a8;
+    font: inherit;
+    cursor: pointer;
+  }
+  button:hover { background: #7049ca; }
+  .hint { color: #aaa3d0; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="game-wrap">
+  <div class="topbar">
+    <div><strong>Gravity Crystals</strong> <span id="status">— Collect crystals, avoid mines!</span></div>
+    <button id="restart" type="button">Restart</button>
+  </div>
+  <canvas id="game" width="960" height="540" aria-label="Gravity Crystals game"></canvas>
+  <div class="hint">Move: WASD / arrows · Gravity reversal: E · Collect every crystal to win</div>
+</div>
+<script>
+(() => {
+  "use strict";
+
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const statusEl = document.getElementById("status");
+  const W = canvas.width, H = canvas.height;
+  const keys = new Set();
+
+  const planets = [
+    { x: 190, y: 175, r: 72, color: "#e56f9d", ring: "#ffbf70" },
+    { x: 488, y: 345, r: 88, color: "#527eea", ring: "#78e7db" },
+    { x: 774, y: 155, r: 65, color: "#eea343", ring: "#ff6f9f" }
+  ];
+
+  const crystalStarts = [
+    { x: 305, y: 108 }, { x: 375, y: 250 }, { x: 600, y: 205 },
+    { x: 675, y: 335 }, { x: 130, y: 375 }, { x: 840, y: 300 }
+  ];
+  const mineStarts = [
+    { x: 320, y: 380 }, { x: 580, y: 105 }, { x: 845, y: 430 },
+    { x: 80, y: 230 }, { x: 405, y: 440 }
+  ];
+
+  let player, crystals, mines, particles, stars, gameState, reverseUntil, lastTime;
+
+  function reset() {
+    player = { x: 480, y: 85, vx: 0, vy: 0, r: 15, angle: 0 };
+    crystals = crystalStarts.map(p => ({ ...p, collected: false, phase: Math.random() * 6 }));
+    mines = mineStarts.map(p => ({ ...p, phase: Math.random() * 6 }));
+    particles = [];
+    stars = Array.from({ length: 110 }, () => ({
+      x: Math.random() * W, y: Math.random() * H,
+      size: Math.random() * 1.8 + 0.4, phase: Math.random() * 6
+    }));
+    gameState = "playing";
+    reverseUntil = 0;
+    lastTime = performance.now();
+    statusEl.textContent = "— Collect crystals, avoid mines!";
+  }
+
+  function nearestPlanet(x, y) {
+    let best = planets[0], bestDist = Infinity;
+    for (const p of planets) {
+      const d = Math.hypot(p.x - x, p.y - y);
+      if (d < bestDist) { best = p; bestDist = d; }
+    }
+    return best;
+  }
+
+  function spawnBurst(x, y, color) {
+    for (let i = 0; i < 20; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const speed = 45 + Math.random() * 190;
+      particles.push({
+        x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
+        life: 0.45 + Math.random() * 0.5, maxLife: 0.95,
+        size: 2 + Math.random() * 4, color
+      });
+    }
+  }
+
+  function finish(state) {
+    if (gameState !== "playing") return;
+    gameState = state;
+    if (state === "won") statusEl.textContent = "— You collected every crystal!";
+    else statusEl.textContent = "— The creature was lost. Try again!";
+  }
+
+  function update(dt, now) {
+    if (gameState !== "playing") {
+      updateParticles(dt);
+      return;
+    }
+
+    const reversing = now < reverseUntil;
+    const planet = nearestPlanet(player.x, player.y);
+    let dx = planet.x - player.x, dy = planet.y - player.y;
+    let dist = Math.max(1, Math.hypot(dx, dy));
+    const gravity = reversing ? -250 : 185;
+    player.vx += (dx / dist) * gravity * dt;
+    player.vy += (dy / dist) * gravity * dt;
+
+    let ix = 0, iy = 0;
+    if (keys.has("ArrowLeft") || keys.has("a")) ix--;
+    if (keys.has("ArrowRight") || keys.has("d")) ix++;
+    if (keys.has("ArrowUp") || keys.has("w")) iy--;
+    if (keys.has("ArrowDown") || keys.has("s")) iy++;
+    const il = Math.hypot(ix, iy) || 1;
+    player.vx += (ix / il) * 270 * dt;
+    player.vy += (iy / il) * 270 * dt;
+
+    const drag = Math.pow(0.985, dt * 60);
+    player.vx *= drag;
+    player.vy *= drag;
+    const maxSpeed = 330, speed = Math.hypot(player.vx, player.vy);
+    if (speed > maxSpeed) {
+      player.vx = player.vx / speed * maxSpeed;
+      player.vy = player.vy / speed * maxSpeed;
+    }
+
+    player.x += player.vx * dt;
+    player.y += player.vy * dt;
+    player.angle = Math.atan2(player.vy, player.vx);
+
+    if (player.x < player.r || player.x > W - player.r ||
+        player.y < player.r || player.y > H - player.r) {
+      finish("lost");
+    }
+
+    for (const p of planets) {
+      if (Math.hypot(player.x - p.x, player.y - p.y) < p.r + player.r - 3) {
+        finish("lost");
+      }
+    }
+
+    for (const m of mines) {
+      if (Math.hypot(player.x - m.x, player.y - m.y) < player.r + 13) {
+        spawnBurst(m.x, m.y, "#ff536d");
+        finish("lost");
+      }
+    }
+
+    for (const c of crystals) {
+      if (!c.collected && Math.hypot(player.x - c.x, player.y - c.y) < player.r + 14) {
+        c.collected = true;
+        spawnBurst(c.x, c.y, "#d58bff");
+      }
+    }
+
+    if (crystals.every(c => c.collected)) finish("won");
+    updateParticles(dt);
+
+    const count = crystals.filter(c => !c.collected).length;
+    statusEl.textContent = reversing
+      ? `— GRAVITY REVERSED · ${Math.max(0, (reverseUntil - now) / 1000).toFixed(1)}s · ${count} crystals left`
+      : `— ${count} crystals left · Press E to reverse gravity`;
+  }
+
+  function updateParticles(dt) {
+    for (const p of particles) {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= Math.pow(0.94, dt * 60);
+      p.vy *= Math.pow(0.94, dt * 60);
+      p.life -= dt;
+    }
+    particles = particles.filter(p => p.life > 0);
+  }
+
+  function drawBackground(time) {
+    ctx.fillStyle = "#080817";
+    ctx.fillRect(0, 0, W, H);
+    for (const s of stars) {
+      ctx.globalAlpha = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(time / 700 + s.phase));
+      ctx.fillStyle = "#e5ddff";
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    const haze = ctx.createRadialGradient(W * 0.52, H * 0.5, 20, W * 0.52, H * 0.5, 430);
+    haze.addColorStop(0, "#30205a18");
+    haze.addColorStop(1, "#08081700");
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  function drawPlanet(p) {
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(-0.22);
+    ctx.strokeStyle = p.ring;
+    ctx.lineWidth = 8;
+    ctx.globalAlpha = 0.75;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, p.r * 1.55, p.r * 0.38, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.restore();
+
+    const grad = ctx.createRadialGradient(p.x - p.r * 0.35, p.y - p.r * 0.42, 3, p.x, p.y, p.r);
+    grad.addColorStop(0, "#ffffff");
+    grad.addColorStop(0.12, p.color);
+    grad.addColorStop(1, "#16152e");
+    ctx.fillStyle = grad;
+    ctx.shadowColor = p.color;
+    ctx.shadowBlur = 20;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r - 1, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.globalAlpha = 0.17;
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 5;
+    for (let i = -2; i <= 2; i++) {
+      ctx.beginPath();
+      ctx.ellipse(p.x + i * 22, p.y, p.r * 0.55, p.r * 0.12, -0.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawCrystal(c, time) {
+    if (c.collected) return;
+    const bob = Math.sin(time / 300 + c.phase) * 4;
+    ctx.save();
+    ctx.translate(c.x, c.y + bob);
+    ctx.rotate(Math.sin(time / 500 + c.phase) * 0.12);
+    ctx.shadowColor = "#cf73ff";
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = "#d891ff";
+    ctx.strokeStyle = "#f2d8ff";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -15);
+    ctx.lineTo(10, -3);
+    ctx.lineTo(6, 13);
+    ctx.lineTo(-6, 13);
+    ctx.lineTo(-10, -3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = "#ffffffa0";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, -12);
+    ctx.lineTo(1, 5);
+    ctx.lineTo(6, 12);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawMine(m, time) {
+    const pulse = 1 + Math.sin(time / 140 + m.phase) * 0.08;
+    ctx.save();
+    ctx.translate(m.x, m.y);
+    ctx.scale(pulse, pulse);
+    ctx.shadowColor = "#ff3657";
+    ctx.shadowBlur = 15;
+    ctx.fillStyle = "#d92e52";
+    ctx.strokeStyle = "#ff9aaa";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = "#ff657d";
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * 10, Math.sin(a) * 10);
+      ctx.lineTo(Math.cos(a) * 17, Math.sin(a) * 17);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawPlayer(time, reversing) {
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    ctx.rotate(player.angle);
+    if (reversing) {
+      ctx.strokeStyle = "#b869ff";
+      ctx.globalAlpha = 0.7 + 0.2 * Math.sin(time / 70);
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 23, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.shadowColor = "#55c9ff";
+    ctx.shadowBlur = 18;
+    ctx.fillStyle = "#35a9f4";
+    ctx.strokeStyle = "#9ee9ff";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 17, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    const blink = Math.sin(time / 1200) > 0.985;
+    ctx.fillStyle = "#fff";
+    for (const ex of [-6, 6]) {
+      ctx.beginPath();
+      ctx.ellipse(ex, -3, 4.2, blink ? 0.8 : 4.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      if (!blink) {
+        ctx.fillStyle = "#172353";
+        ctx.beginPath();
+        ctx.arc(ex + 1, -2, 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#fff";
+      }
+    }
+    ctx.restore();
+  }
+
+  function draw(time) {
+    drawBackground(time);
+    for (const p of planets) drawPlanet(p);
+    for (const c of crystals) drawCrystal(c, time);
+    for (const m of mines) drawMine(m, time);
+
+    for (const p of particles) {
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.shadowColor = p.color;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 0;
+
+    drawPlayer(time, time < reverseUntil);
+
+    if (gameState !== "playing") {
+      ctx.fillStyle = "#080817bb";
+      ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = "center";
+      ctx.shadowColor = gameState === "won" ? "#bd7bff" : "#ff526c";
+      ctx.shadowBlur = 24;
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 46px system-ui, sans-serif";
+      ctx.fillText(gameState === "won" ? "CRYSTALS COLLECTED!" : "GAME OVER", W / 2, H / 2 - 12);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#d8d2ff";
+      ctx.font = "18px system-ui, sans-serif";
+      ctx.fillText("Press Restart or Enter to play again", W / 2, H / 2 + 28);
+    }
+  }
+
+  function frame(now) {
+    const dt = Math.min((now - lastTime) / 1000, 0.035);
+    lastTime = now;
+    update(dt, now);
+    draw(now);
+    requestAnimationFrame(frame);
+  }
+
+  window.addEventListener("keydown", e => {
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(key)) e.preventDefault();
+    keys.add(key);
+    if (key === "e" && gameState === "playing" && performance.now() >= reverseUntil) {
+      reverseUntil = performance.now() + 3000;
+    }
+    if (key === "Enter" && gameState !== "playing") reset();
+  });
+  window.addEventListener("keyup", e => {
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    keys.delete(key);
+  });
+  window.addEventListener("blur", () => keys.clear());
+  document.getElementById("restart").addEventListener("click", reset);
+
+  reset();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

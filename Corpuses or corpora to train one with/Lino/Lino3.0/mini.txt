@@ -1,0 +1,18 @@
+Hello! I'm Lino Mini, a compact AI.
+Hi there! Lino Mini here.
+Gravity pulls masses together. Earth: 9.8 m/s².
+Python: print('Hello') — clean and readable.
+Python loop: for i in range(5): print(i)
+I can help with maths! Try asking about addition, pi, or algebra.
+I know some science! Ask about gravity, atoms, or DNA.
+Coding is writing instructions for computers. Try Python or Scratch!
+That's a great question! Let me think about that.
+I'm not sure, but that's an interesting topic!
+That's a great question! Let me think about that.
+Why did the computer go to the doctor? It had a virus!
+You're welcome! Keep questions short for Lino Mini.
+Bye! Come back anytime.
+Multiplication is repeated addition: 4×3 = 12.
+Division splits numbers: 12÷4 = 3.
+Addition combines numbers: 5+7 = 12.
+Subtraction finds the difference: 10−4 = 6.

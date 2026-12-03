@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bean's Quantum Potato Simulator</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center;
+    background: #11152b; color: #f7f1d5;
+    font: 16px system-ui, sans-serif;
+  }
+  main { width: min(92vw, 720px); text-align: center; }
+  h1 { margin: 0 0 6px; font-size: clamp(1.5rem, 5vw, 2.4rem); }
+  p { margin: 5px 0 14px; color: #c9c6e8; }
+  canvas {
+    width: 100%; border: 3px solid #8076c9; border-radius: 12px;
+    background: #191d3d; display: block;
+  }
+  #status { min-height: 1.5em; color: #ffe98a; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Bean's Quantum Potato Simulator</h1>
+  <p>Collect the stars! Move with <b>arrow keys</b> or <b>WASD</b>. Press <b>R</b> to restart.</p>
+  <canvas id="game" width="720" height="440" aria-label="Game: guide Bean the potato to collect stars"></canvas>
+  <p id="status">Stars: 0</p>
+</main>
+<script>
+const canvas = document.querySelector("#game");
+const ctx = canvas.getContext("2d");
+const status = document.querySelector("#status");
+const keys = new Set();
+
+const bean = { x: 90, y: 220, r: 23, speed: 3.2 };
+let stars = [];
+let collected = 0;
+let won = false;
+
+function newStar() {
+  return {
+    x: 35 + Math.random() * (canvas.width - 70),
+    y: 35 + Math.random() * (canvas.height - 70),
+    pulse: Math.random() * Math.PI * 2
+  };
+}
+function reset() {
+  bean.x = 90; bean.y = 220;
+  collected = 0; won = false;
+  stars = Array.from({ length: 8 }, newStar);
+  status.textContent = "Stars: 0";
+}
+addEventListener("keydown", e => {
+  const k = e.key.toLowerCase();
+  if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(k)) e.preventDefault();
+  keys.add(k);
+  if (k === "r") reset();
+});
+addEventListener("keyup", e => keys.delete(e.key.toLowerCase()));
+
+function drawBean() {
+  ctx.save();
+  ctx.translate(bean.x, bean.y);
+  ctx.rotate(Math.sin(Date.now() / 260) * 0.06);
+  ctx.fillStyle = "#b8793c";
+  ctx.beginPath();
+  ctx.ellipse(0, 0, bean.r * 1.25, bean.r, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#e5b06b";
+  ctx.beginPath();
+  ctx.ellipse(-4, -5, bean.r * 0.82, bean.r * 0.58, -0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#25203a";
+  ctx.beginPath(); ctx.arc(-7, -3, 2.4, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(5, -3, 2.4, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "#493044"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(-1, 3, 5, 0.15, Math.PI - 0.15); ctx.stroke();
+  ctx.restore();
+}
+function drawStar(s) {
+  const r = 11 + Math.sin(s.pulse) * 2;
+  ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(s.pulse * 0.15);
+  ctx.fillStyle = "#ffe76a"; ctx.shadowColor = "#ffe76a"; ctx.shadowBlur = 14;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5;
+    const rr = i % 2 === 0 ? r : r * 0.45;
+    ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  ctx.closePath(); ctx.fill(); ctx.restore();
+}
+function frame() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Quantum sparkle background
+  for (let i = 0; i < 36; i++) {
+    const x = (i * 137 + 23) % canvas.width;
+    const y = (i * 83 + 19) % canvas.height;
+    ctx.fillStyle = `rgba(200,205,255,${0.18 + 0.18 * Math.sin(Date.now()/500 + i)})`;
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  if (!won) {
+    let dx = 0, dy = 0;
+    if (keys.has("arrowleft") || keys.has("a")) dx--;
+    if (keys.has("arrowright") || keys.has("d")) dx++;
+    if (keys.has("arrowup") || keys.has("w")) dy--;
+    if (keys.has("arrowdown") || keys.has("s")) dy++;
+    const length = Math.hypot(dx, dy) || 1;
+    bean.x = Math.max(bean.r, Math.min(canvas.width - bean.r, bean.x + dx / length * bean.speed));
+    bean.y = Math.max(bean.r, Math.min(canvas.height - bean.r, bean.y + dy / length * bean.speed));
+
+    stars.forEach(s => s.pulse += 0.06);
+    stars = stars.filter(s => {
+      if (Math.hypot(bean.x - s.x, bean.y - s.y) < bean.r + 11) {
+        collected++;
+        status.textContent = `Stars: ${collected} / 8`;
+        return false;
+      }
+      return true;
+    });
+    if (stars.length === 0) {
+      won = true;
+      status.textContent = "All stars collected! Bean has achieved quantum spud enlightenment. Press R to play again.";
+    }
+  }
+
+  stars.forEach(drawStar);
+  drawBean();
+  if (won) {
+    ctx.fillStyle = "rgba(17, 21, 43, .78)";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ffe98a";
+    ctx.font = "bold 30px system-ui";
+    ctx.fillText("COSMIC SPUD VICTORY!", canvas.width / 2, canvas.height / 2);
+    ctx.font = "18px system-ui";
+    ctx.fillStyle = "#fff";
+    ctx.fillText("Press R to play again", canvas.width / 2, canvas.height / 2 + 34);
+  }
+  requestAnimationFrame(frame);
+}
+reset();
+frame();
+</script>
+</body>
+</html>

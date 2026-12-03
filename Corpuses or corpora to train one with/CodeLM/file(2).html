@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gravity Flip Space Escape</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #05050a;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: white;
+            user-select: none;
+        }
+        canvas {
+            display: block;
+        }
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            pointer-events: none;
+        }
+        .stat {
+            font-size: 24px;
+            margin-bottom: 5px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            text-align: center;
+            font-size: 18px;
+            color: #aaa;
+        }
+        #game-over {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+        }
+        h1 {
+            font-size: 64px;
+            margin-bottom: 10px;
+            color: #ff4444;
+            text-transform: uppercase;
+            letter-spacing: 5px;
+        }
+        #final-score {
+            font-size: 32px;
+            margin-bottom: 30px;
+        }
+        button {
+            padding: 15px 40px;
+            font-size: 24px;
+            cursor: pointer;
+            background: #4444ff;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            transition: background 0.2s;
+        }
+        button:hover {
+            background: #6666ff;
+        }
+        #gravity-bar-container {
+            width: 200px;
+            height: 10px;
+            background: #333;
+            border: 2px solid #fff;
+            margin-top: 10px;
+        }
+        #gravity-bar {
+            width: 100%;
+            height: 100%;
+            background: #bb00ff;
+            transition: width 0.1s linear;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui">
+        <div class="stat">Crystals: <span id="score">0</span></div>
+        <div class="stat">Gravity State: <span id="grav-text">Normal</span></div>
+        <div id="gravity-bar-container"><div id="gravity-bar"></div></div>
+    </div>
+
+    <div id="instructions">
+        Move with <b>WASD/Arrows</b> | Press <b>E</b> to reverse gravity for 3s
+    </div>
+
+    <div id="game-over">
+        <h1>Game Over</h1>
+        <div id="final-score">Score: 0</div>
+        <button onclick="resetGame()">Restart</button>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        const gravTextEl = document.getElementById('grav-text');
+        const gravBarEl = document.getElementById('gravity-bar');
+        const gameOverEl = document.getElementById('game-over');
+        const finalScoreEl = document.getElementById('final-score');
+
+        let width, height;
+        let score = 0;
+        let isGameOver = false;
+        let gravityReversed = false;
+        let gravityTimer = 0;
+        const GRAVITY_DURATION = 3000; 
+
+        const keys = {};
+        const particles = [];
+        const crystals = [];
+        const mines = [];
+        const planets = [];
+
+        const player = {
+            x: 0,
+            y: 0,
+            vx: 0,
+            vy: 0,
+            radius: 15,
+            speed: 0.5,
+            friction: 0.98,
+            eyeOffset: 0
+        };
+
+        function init() {
+            resize();
+            resetGame();
+            window.addEventListener('resize', resize);
+            window.addEventListener('keydown', e => {
+                keys[e.code] = true;
+                if (e.code === 'KeyE' && !gravityReversed) {
+                    activateGravityReversal();
+                }
+            });
+            window.addEventListener('keyup', e => keys[e.code] = false);
+            requestAnimationFrame(gameLoop);
+        }
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        function resetGame() {
+            score = 0;
+            isGameOver = false;
+            gravityReversed = false;
+            gravityTimer = 0;
+            scoreEl.innerText = "0";
+            gravTextEl.innerText = "Normal";
+            gravBarEl.style.width = "100%";
+            gameOverEl.style.display = "none";
+            
+            player.x = width / 2;
+            player.y = height / 2;
+            player.vx = 0;
+            player.vy = 0;
+
+            planets.length = 0;
+            crystals.length = 0;
+            mines.length = 0;
+            particles.length = 0;
+
+            // Create 3 random planets
+            for (let i = 0; i < 3; i++) {
+                planets.push({
+                    x: Math.random() * width,
+                    y: Math.random() * height,
+                    radius: 40 + Math.random() * 60,
+                    color: `hsl(${Math.random() * 360}, 70%, 50%)`,
+                    ringColor: `hsl(${Math.random() * 360}, 50%, 70%)`,
+                    hasRing: Math.random() > 0.3,
+                    ringRadius: 0,
+                    mass: 0
+                });
+                planets[i].ringRadius = planets[i].radius * (1.5 + Math.random());
+                planets[i].mass = planets[i].radius * 2;
+            }
+
+            // Initial spawn of items
+            for (let i = 0; i < 15; i++) spawnCrystal();
+            for (let i = 0; i < 8; i++) spawnMine();
+        }
+
+        function activateGravityReversal() {
+            gravityReversed = true;
+            gravityTimer = Date.now();
+            gravTextEl.innerText = "REVERSED";
+            gravTextEl.style.color = "#bb00ff";
+        }
+
+        function spawnCrystal() {
+            crystals.push({
+                x: Math.random() * width,
+                y: Math.random() * height,
+                radius: 6,
+                angle: Math.random() * Math.PI * 2
+            });
+        }
+
+        function spawnMine() {
+            mines.push({
+                x: Math.random() * width,
+                y: Math.random() * height,
+                radius: 12,
+                pulse: 0
+            });
+        }
+
+        function createParticles(x, y, color) {
+            for (let i = 0; i < 12; i++) {
+                particles.push({
+                    x, y,
+                    vx: (Math.random() - 0.5) * 6,
+                    vy: (Math.random() - 0.5) * 6,
+                    life: 1.0,
+                    color: color
+                });
+            }
+        }
+
+        function update() {
+            if (isGameOver) return;
+
+            // Movement input
+            if (keys['KeyW'] || keys['ArrowUp']) player.vy -= player.speed;
+            if (keys['KeyS'] || keys['ArrowDown']) player.vy += player.speed;
+            if (keys['KeyA'] || keys['ArrowLeft']) player.vx -= player.speed;
+            if (keys['KeyD'] || keys['ArrowRight']) player.vx += player.speed;
+
+            // Gravity Logic
+            planets.forEach(p => {
+                const dx = p.x - player.x;
+                const dy = p.y - player.y;
+                const distSq = dx * dx + dy * dy;
+                const dist = Math.sqrt(distSq);
+                
+                if (dist < p.radius) {
+                    endGame();
+                }
+
+                const force = p.mass / distSq;
+                const multiplier = gravityReversed ? -1 : 1;
+                
+                player.vx += (dx / dist) * force * multiplier;
+                player.vy += (dy / dist) * force * multiplier;
+            });
+
+            player.vx *= player.friction;
+            player.vy *= player.friction;
+            player.x += player.vx;
+            player.y += player.vy;
+
+            // Screen wrap
+            if (player.x < 0) player.x = width;
+            if (player.x > width) player.x = 0;
+            if (player.y < 0) player.y = height;
+            if (player.y > height) player.y = 0;
+
+            // Timer for Gravity
+            if (gravityReversed) {
+                const elapsed = Date.now() - gravityTimer;
+                const remaining = Math.max(0, GRAVITY_DURATION - elapsed);
+                gravBarEl.style.width = (remaining / GRAVITY_DURATION * 100) + "%";
+                
+                if (elapsed >= GRAVITY_DURATION) {
+                    gravityReversed = false;
+                    gravTextEl.innerText = "Normal";
+                    gravTextEl.style.color = "white";
+                    gravBarEl.style.width = "100%";
+                }
+            }
+
+            // Collision detection: Crystals
+            for (let i = crystals.length - 1; i >= 0; i--) {
+                const c = crystals[i];
+                const dist = Math.hypot(player.x - c.x, player.y - c.y);
+                if (dist < player.radius + c.radius) {
+                    score++;
+                    scoreEl.innerText = score;
+                    createParticles(c.x, c.y, "#bb00ff");
+                    crystals.splice(i, 1);
+                    spawnCrystal();
+                }
+            }
+
+            // Collision detection: Mines
+            mines.forEach(m => {
+                const dist = Math.hypot(player.x - m.x, player.y - m.y);
+                if (dist < player.radius + m.radius) {
+                    endGame();
+                }
+            });
+
+            // Update animations
+            player.eyeOffset = Math.sin(Date.now() / 200) * 2;
+            mines.forEach(m => m.pulse = Math.sin(Date.now() / 150) * 3);
+            particles.forEach((p, i) => {
+                p.x += p.vx;
+                p.y += p.vy;
+                p.life -= 0.02;
+                if (p.life <= 0) particles.splice(i, 1);
+            });
+        }
+
+        function endGame() {
+            isGameOver = true;
+            gameOverEl.style.display = "flex";
+            finalScoreEl.innerText = "Score: " + score;
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, width, height);
+
+            // Starfield background (static but generated by noise)
+            ctx.fillStyle = "white";
+            for(let i=0; i<100; i++) {
+                const x = (i * 137.5) % width;
+                const y = (i * 211.7) % height;
+                ctx.globalAlpha = 0.3 + Math.sin(Date.now()/1000 + i)*0.3;
+                ctx.fillRect(x, y, 1, 1);
+            }
+            ctx.globalAlpha = 1.0;
+
+            // Draw Planets
+            planets.forEach(p => {
+                // Planet Glow
+                const grad = ctx.createRadialGradient(p.x, p.y, p.radius * 0.8, p.x, p.y, p.radius * 1.2);
+                grad.addColorStop(0, p.color);
+                grad.addColorStop(1, 'transparent');
+                ctx.fillStyle = grad;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.radius * 1.2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Planet Body
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Rings
+                if (p.hasRing) {
+                    ctx.strokeStyle = p.ringColor;
+                    ctx.lineWidth = 4;
+                    ctx.beginPath();
+                    ctx.ellipse(p.x, p.y, p.ringRadius, p.ringRadius * 0.4, Math.PI / 4, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+            });
+
+            // Draw Crystals
+            crystals.forEach(c => {
+                ctx.save();
+                ctx.translate(c.x, c.y);
+                ctx.rotate(Date.now() / 1000 + c.angle);
+                ctx.fillStyle = "#bb00ff";
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = "#bb00ff";
+                ctx.beginPath();
+                ctx.moveTo(0, -c.radius * 1.5);
+                ctx.lineTo(c.radius, 0);
+                ctx.lineTo(0, c.radius * 1.5);
+                ctx.lineTo(-c.radius, 0);
+                ctx.closePath();
+                ctx.fill();
+                ctx.restore();
+                ctx.shadowBlur = 0;
+            });
+
+            // Draw Mines
+            mines.forEach(m => {
+                ctx.fillStyle = "#ff4444";
+                ctx.beginPath();
+                ctx.arc(m.x, m.y, m.radius + m.pulse, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = "white";
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            });
+
+            // Draw Player
+            ctx.save();
+            ctx.translate(player.x, player.y);
+            // Body
+            ctx.fillStyle = "#4488ff";
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = "#4488ff";
+            ctx.beginPath();
+            ctx.arc(0, 0, player.radius, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Eyes
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = "white";
+            ctx.beginPath();
+            ctx.arc(-5, -2 + player.eyeOffset, 4, 0, Math.PI * 2);
+            ctx.arc(5, -2 + player.eyeOffset, 4, 0, Math.PI * 2);
+            ctx.fill();
+            
+            ctx.fillStyle = "black";
+            ctx.beginPath();
+            ctx.arc(-5, -1 + player.eyeOffset, 2, 0, Math.PI * 2);
+            ctx.arc(5, -1 + player.eyeOffset, 2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+
+            // Draw Particles
+            particles.forEach(p => {
+                ctx.globalAlpha = p.life;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            ctx.globalAlpha = 1.0;
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,96 @@
+Raw Corpus:
+The
+Quick
+Brown
+Fox
+Jumps
+Over
+The
+Lazy
+Dog
+The
+Apple
+Is
+Red
+The
+Banana
+Is
+Yellow
+The
+Human
+Ate
+The
+Apple
+And
+Banana
+
+Token Table:
+1 The
+2 Quick
+3 Brown
+4 Fox
+5 Jumps
+6 Over
+7 Lazy
+8 Dog
+9 Apple
+10 Is
+11 Red
+12 Banana
+13 Yellow
+14 Human
+15 Ate
+16 And
+
+Main Table:
+| Word # |  Token  | Token # |
+| 1      | The     | 1       |
+| 2      | Quick   | 2       |
+| 3      | Brown   | 3       |
+| 4      | Fox     | 4       |
+| 5      | Jumps   | 5       |
+| 6      | Over    | 6       |
+| 7      | The     | 1       |
+| 8      | Lazy    | 7       |
+| 9      | Dog     | 8       |
+| 10     | The     | 1       |
+| 11     | Apple   | 9       |
+| 12     | Is      | 10      |
+| 13     | Red     | 11      |
+| 14     | The     | 1       |
+| 15     | Banana  | 12      |
+| 16     | Is      | 10      |
+| 17     | Yellow  | 13      |
+| 18     | The     | 1       |
+| 19     | Human   | 14      |
+| 20     | Ate     | 15      |
+| 21     | The     | 1       |
+| 22     | Apple   | 9       |
+| 23     | And     | 16      |
+| 24     | Banana  | 12      |
+
+Raw Tokenized Corpus:
+1
+2
+3
+4
+5
+6
+1
+7
+8
+1
+9
+10
+11
+1
+12
+10
+13
+1
+14
+15
+1
+9
+16
+12
